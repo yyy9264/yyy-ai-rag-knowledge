@@ -1,4 +1,4 @@
-package cn.bugstack.yyy.dev.tech.app;
+package cn.bugstack.yyy.dev.tech;
 
 import org.springframework.beans.factory.annotation.Configurable;
 import org.springframework.boot.SpringApplication;

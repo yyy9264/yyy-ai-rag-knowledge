@@ -14,7 +14,7 @@ import reactor.core.publisher.Flux;
 
 @RestController
 @CrossOrigin("*")
-@RequestMapping("/ollama")
+@RequestMapping("/api/v1/ollama/")
 public class OllamaController implements IAiService {
     @Resource
     private OllamaChatClient ollamaChatClient;
@@ -22,7 +22,7 @@ public class OllamaController implements IAiService {
     /**
      * http://localhost:8090/api/v1/ollama/generate?model=deepseek-r1:1.5b&message=1+1
      */
-    @RequestMapping(value = "/chat",method = RequestMethod.GET)
+    @RequestMapping(value = "generate",method = RequestMethod.GET)
     @Override
     public ChatResponse chat(String model, String message) {
         return ollamaChatClient.call(new Prompt(message, OllamaOptions.create().withModel(model)));

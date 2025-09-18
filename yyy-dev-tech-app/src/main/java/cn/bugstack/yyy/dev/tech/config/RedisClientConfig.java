@@ -1,4 +1,4 @@
-package cn.bugstack.yyy.dev.tech.app.config;
+package cn.bugstack.yyy.dev.tech.config;
 
 import org.redisson.Redisson;
 import org.redisson.api.RedissonClient;

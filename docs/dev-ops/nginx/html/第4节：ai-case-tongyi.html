@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI对话助手</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 min-h-screen">
+<div class="max-w-4xl mx-auto p-6">
+    <header class="mb-8 text-center">
+        <h1 class="text-3xl font-bold text-gray-800">AI对话助手</h1>
+        <p class="text-gray-600 mt-2">与AI进行实时对话</p>
+    </header>
+
+    <div id="chat-container" class="bg-white rounded-lg shadow-md p-6 mb-6 h-96 overflow-y-auto">
+        <div id="messages" class="space-y-4">
+            <div class="message bot-message p-4 bg-blue-50 rounded-lg">
+                <div class="font-semibold text-blue-800">AI助手</div>
+                <div class="text-gray-700 mt-1">您好！请在下方输入框中输入您的问题，我将为您提供帮助。</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="bg-white rounded-lg shadow-md p-6">
+        <form id="chat-form" class="flex gap-4">
+            <input
+                    type="text"
+                    id="message-input"
+                    placeholder="输入您的问题..."
+                    class="flex-1 px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    required
+            >
+            <button
+                    type="submit"
+                    id="send-btn"
+                    class="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-blue-400"
+            >
+                发送
+            </button>
+        </form>
+        <div class="mt-4 text-sm text-gray-500">
+            <p>提示：当前使用模型 <code class="bg-gray-100 px-2 py-1 rounded">deepseek-r1:1.5b</code></p>
+        </div>
+    </div>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const chatForm = document.getElementById('chat-form');
+        const messageInput = document.getElementById('message-input');
+        const messagesContainer = document.getElementById('messages');
+        const sendBtn = document.getElementById('send-btn');
+        const chatContainer = document.getElementById('chat-container');
+
+        // 清理AI响应内容，移除<think>标签等内部思考过程
+        function cleanAiResponse(content) {
+            if (!content) return '';
+
+            // 移除<think>...</think>标签及其内容
+            let cleaned = content.replace(/<think>[\s\S]*?<\/think>/g, '');
+
+            // 移除其他可能的内部标签
+            cleaned = cleaned.replace(/<\|.*?\|>/g, '');
+            cleaned = cleaned.replace(/\[.*?\]/g, ''); // 移除方括号内容
+
+            // 清理多余的空白字符
+            cleaned = cleaned.trim();
+
+            return cleaned;
+        }
+
+        // 添加消息到聊天容器
+        function addMessage(role, content) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${role}-message p-4 rounded-lg mb-4 ${
+                role === 'user' ? 'bg-gray-100 ml-10' : 'bg-blue-50 mr-10'
+            }`;
+
+            const roleText = role === 'user' ? '您' : 'AI助手';
+            const roleColor = role === 'user' ? 'text-gray-800' : 'text-blue-800';
+
+            messageDiv.innerHTML = `
+                    <div class="font-semibold ${roleColor}">${roleText}</div>
+                    <div class="text-gray-700 mt-1">${content}</div>
+                `;
+
+            messagesContainer.appendChild(messageDiv);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        // 使用fetch实现响应处理（非流式，但显示加载状态）
+        async function handleStreamResponse(userMessage, model = 'deepseek-r1:1.5b') {
+            // 显示用户消息
+            addMessage('user', userMessage);
+
+            // 创建AI消息容器
+            const aiMessageDiv = document.createElement('div');
+            aiMessageDiv.className = 'message bot-message p-4 bg-blue-50 rounded-lg mb-4 mr-10';
+            aiMessageDiv.innerHTML = `
+                    <div class="font-semibold text-blue-800">AI助手</div>
+                    <div class="text-gray-700 mt-1"><span id="ai-response-content">AI正在思考中...</span></div>
+                `;
+            messagesContainer.appendChild(aiMessageDiv);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+
+            const responseSpan = document.getElementById('ai-response-content');
+
+            try {
+                // 构建API URL
+                const apiUrl = `http://localhost:8090/api/v1/ollama/generate_stream?model=${encodeURIComponent(model)}&message=${encodeURIComponent(userMessage)}`;
+
+                // 使用fetch请求
+                const response = await fetch(apiUrl, {
+                    method: 'GET',
+                    headers: {
+                        'Accept': 'application/json'
+                    }
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+
+                // 检查响应内容类型
+                const contentType = response.headers.get('content-type');
+                if (contentType && contentType.includes('application/json')) {
+                    // 如果是JSON响应，直接解析
+                    const data = await response.json();
+
+                    if (Array.isArray(data)) {
+                        // 处理数组响应
+                        let fullResponse = '';
+                        let isComplete = false;
+
+                        for (const item of data) {
+                            if (item.result && item.result.output) {
+                                const content = item.result.output.content || '';
+                                fullResponse += content;
+
+                                // 检查是否结束
+                                if (item.result.metadata && item.result.metadata.finishReason === 'STOP') {
+                                    isComplete = true;
+                                    break;
+                                }
+                            }
+                        }
+
+                        // 清理响应内容
+                        const cleanedResponse = cleanAiResponse(fullResponse);
+                        responseSpan.textContent = cleanedResponse || '没有收到有效的响应内容';
+                    } else {
+                        responseSpan.textContent = '收到的响应格式不正确';
+                    }
+                } else {
+                    // 尝试作为文本流处理
+                    const reader = response.body.getReader();
+                    const decoder = new TextDecoder();
+                    let fullResponse = '';
+
+                    while (true) {
+                        const { done, value } = await reader.read();
+
+                        if (done) {
+                            break;
+                        }
+
+                        const chunk = decoder.decode(value, { stream: true });
+                        fullResponse += chunk;
+
+                        // 尝试解析JSON块
+                        try {
+                            const jsonLines = chunk.split('\n').filter(line => line.trim() !== '');
+                            for (const line of jsonLines) {
+                                try {
+                                    const data = JSON.parse(line);
+                                    if (data && data.result && data.result.output) {
+                                        const content = data.result.output.content || '';
+                                        const cleanedContent = cleanAiResponse(content);
+                                        const displayContent = cleanedContent;
+
+                                        // 只有当有实际内容时才更新显示
+                                        if (displayContent) {
+                                            responseSpan.textContent = displayContent;
+                                        }
+
+                                        if (data.result.metadata && data.result.metadata.finishReason === 'STOP') {
+                                            return;
+                                        }
+                                    }
+                                } catch (e) {
+                                    // 如果解析失败，继续处理下一行
+                                }
+                            }
+                        } catch (e) {
+                            // 如果整体解析失败，继续
+                        }
+                    }
+
+                    if (fullResponse) {
+                        const cleanedResponse = cleanAiResponse(fullResponse);
+                        responseSpan.textContent = cleanedResponse;
+                    }
+                }
+
+            } catch (error) {
+                console.error('请求错误:', error);
+                responseSpan.textContent = `请求失败: ${error.message}`;
+            } finally {
+                sendBtn.disabled = false;
+            }
+        }
+
+        // 表单提交处理
+        chatForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+
+            const message = messageInput.value.trim();
+            if (!message) return;
+
+            // 禁用发送按钮，防止重复提交
+            sendBtn.disabled = true;
+
+            // 清空输入框
+            messageInput.value = '';
+
+            // 处理响应
+            handleStreamResponse(message);
+        });
+    });
+</script>
+</body>
+</html>
+
+
+
+
+
+
+

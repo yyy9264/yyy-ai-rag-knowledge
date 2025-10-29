@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 对话页面</title>
+    <!-- Tailwind CSS v3 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome -->
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <!-- 统一的 Tailwind 配置 -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#3b82f6',
+                        secondary: '#64748b',
+                        dark: '#1e293b',
+                        light: '#f8fafc',
+                        accent: '#0ea5e9'
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                    },
+                    animation: {
+                        'pulse-slow': 'pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                    }
+                }
+            }
+        }
+    </script>
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .scrollbar-hide::-webkit-scrollbar {
+                display: none;
+            }
+            .scrollbar-hide {
+                -ms-overflow-style: none;
+                scrollbar-width: none;
+            }
+            .typing-indicator {
+                display: inline-flex;
+                align-items: center;
+            }
+            .typing-indicator span {
+                height: 8px;
+                width: 8px;
+                background-color: #3b82f6;
+                border-radius: 50%;
+                display: inline-block;
+                margin: 0 1px;
+                opacity: 0.6;
+                animation: bounce 1.4s infinite ease-in-out both;
+            }
+            .typing-indicator span:nth-child(1) {
+                animation-delay: -0.32s;
+            }
+            .typing-indicator span:nth-child(2) {
+                animation-delay: -0.16s;
+            }
+            @keyframes bounce {
+                0%, 80%, 100% { transform: scale(0); }
+                40% { transform: scale(1); }
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 min-h-screen flex flex-col">
+<!-- 顶部导航栏 -->
+<header class="bg-white shadow-sm">
+    <div class="container mx-auto px-4 py-4 flex justify-between items-center">
+        <div class="flex items-center space-x-2">
+            <i class="fa fa-comments text-primary text-2xl"></i>
+            <h1 class="text-xl font-bold text-primary">AI 对话助手</h1>
+        </div>
+        <div class="flex items-center space-x-4">
+            <button id="theme-toggle" class="p-2 rounded-full hover:bg-gray-100">
+                <i class="fa fa-moon-o text-gray-600"></i>
+            </button>
+        </div>
+    </div>
+</header>
+
+<!-- 主要内容区域 -->
+<main class="flex-1 container mx-auto px-4 py-6 flex flex-col">
+    <!-- 模型选择区域 -->
+    <div class="mb-6">
+        <label for="model-select" class="block text-sm font-medium text-gray-700 mb-2">选择模型</label>
+        <div class="relative">
+            <select id="model-select" class="block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-primary focus:border-primary sm:text-sm rounded-md bg-white border shadow-sm">
+                <option value="deepseek-r1:1.5b">DeepSeek-R1 (1.5B)</option>
+                <option value="llama3:8b">Llama 3 (8B)</option>
+                <option value="mistral:7b">Mistral (7B)</option>
+            </select>
+            <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-700">
+                <i class="fa fa-chevron-down text-xs"></i>
+            </div>
+        </div>
+    </div>
+
+    <!-- 对话内容区域 -->
+    <div id="chat-container" class="flex-1 bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden flex flex-col">
+        <!-- 对话历史 -->
+        <div id="chat-history" class="flex-1 p-4 overflow-y-auto scrollbar-hide space-y-4">
+            <!-- 系统提示 -->
+            <div class="flex justify-center">
+                <div class="bg-gray-100 text-gray-600 text-sm rounded-full px-4 py-1">
+                    今天是 <span id="current-date"></span> | 这是一个AI对话演示
+                </div>
+            </div>
+
+            <!-- 示例对话 -->
+            <div class="flex items-start space-x-2 justify-end">
+                <div class="bg-gray-100 rounded-lg rounded-tr-none p-3 max-w-[80%]">
+                    <p>你好，我能问你一个问题吗？</p>
+                </div>
+                <div class="flex-shrink-0 bg-primary text-white rounded-full w-8 h-8 flex items-center justify-center">
+                    <i class="fa fa-user"></i>
+                </div>
+            </div>
+
+            <div class="flex items-start space-x-2">
+                <div class="flex-shrink-0 bg-gray-200 text-gray-700 rounded-full w-8 h-8 flex items-center justify-center">
+                    <i class="fa fa-robot"></i>
+                </div>
+                <div class="bg-primary text-white rounded-lg rounded-tl-none p-3 max-w-[80%]">
+                    <p>当然可以！请问有什么我能帮助你的？</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- 输入区域 -->
+        <div class="border-t border-gray-200 p-4">
+            <form id="message-form" class="flex items-center space-x-2">
+                <input type="text" id="message-input" placeholder="输入你的问题..."
+                       class="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
+                <button type="submit" id="send-button" class="bg-primary hover:bg-blue-600 text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors">
+                    <i class="fa fa-paper-plane"></i>
+                </button>
+            </form>
+            <div class="mt-2 text-xs text-gray-500 flex items-center justify-between">
+                <div id="status-indicator" class="flex items-center">
+                    <span class="inline-block w-2 h-2 bg-green-500 rounded-full mr-1"></span>
+                    <span>已连接</span>
+                </div>
+                <div>
+                    <span id="char-count">0</span> 字符
+                </div>
+            </div>
+        </div>
+    </div>
+</main>
+
+<!-- 页脚 -->
+<footer class="bg-white border-t border-gray-200 py-4">
+    <div class="container mx-auto px-4 text-center text-sm text-gray-500">
+        <p>© 2025 AI 对话助手 | 使用 Spring AI 框架</p>
+    </div>
+</footer>
+
+<script>
+    // DOM 元素
+    const chatHistory = document.getElementById('chat-history');
+    const messageForm = document.getElementById('message-form');
+    const messageInput = document.getElementById('message-input');
+    const sendButton = document.getElementById('send-button');
+    const modelSelect = document.getElementById('model-select');
+    const statusIndicator = document.getElementById('status-indicator');
+    const charCount = document.getElementById('char-count');
+    const themeToggle = document.getElementById('theme-toggle');
+    const currentDateElement = document.getElementById('current-date');
+
+    // 设置当前日期
+    const now = new Date();
+    const options = { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' };
+    currentDateElement.textContent = now.toLocaleDateString('zh-CN', options);
+
+    // 字符计数
+    messageInput.addEventListener('input', () => {
+        charCount.textContent = messageInput.value.length;
+    });
+
+    // 发送消息
+    messageForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const message = messageInput.value.trim();
+
+        if (!message) return;
+
+        // 获取选中的模型
+        const model = modelSelect.value;
+
+        // 添加用户消息到聊天历史
+        addMessageToChat(message, 'user');
+
+        // 清空输入框
+        messageInput.value = '';
+        charCount.textContent = '0';
+
+        // 禁用发送按钮和输入框
+        sendButton.disabled = true;
+        messageInput.disabled = true;
+        sendButton.innerHTML = '<i class="fa fa-spinner fa-spin"></i>';
+
+        // 添加AI正在输入的指示器
+        const typingIndicatorId = addTypingIndicator();
+
+        try {
+            // 调用流式API
+            await callStreamingApi(model, message, typingIndicatorId);
+        } catch (error) {
+            console.error('API调用失败:', error);
+            statusIndicator.innerHTML = '<span class="inline-block w-2 h-2 bg-red-500 rounded-full mr-1"></span><span>连接失败</span>';
+
+            // 移除输入指示器并显示错误消息
+            removeTypingIndicator(typingIndicatorId);
+            addMessageToChat('抱歉，连接服务端失败，请稍后再试。', 'ai');
+        } finally {
+            // 恢复发送按钮和输入框
+            sendButton.disabled = false;
+            messageInput.disabled = false;
+            sendButton.innerHTML = '<i class="fa fa-paper-plane"></i>';
+            statusIndicator.innerHTML = '<span class="inline-block w-2 h-2 bg-green-500 rounded-full mr-1"></span><span>已连接</span>';
+        }
+    });
+
+    // 添加消息到聊天历史
+    function addMessageToChat(message, sender) {
+        const messageDiv = document.createElement('div');
+        messageDiv.className = sender === 'user'
+            ? 'flex items-start space-x-2 justify-end'
+            : 'flex items-start space-x-2';
+
+        const avatarDiv = document.createElement('div');
+        avatarDiv.className = sender === 'user'
+            ? 'flex-shrink-0 bg-primary text-white rounded-full w-8 h-8 flex items-center justify-center'
+            : 'flex-shrink-0 bg-gray-200 text-gray-700 rounded-full w-8 h-8 flex items-center justify-center';
+
+        const avatarIcon = document.createElement('i');
+        avatarIcon.className = sender === 'user' ? 'fa fa-user' : 'fa fa-robot';
+        avatarDiv.appendChild(avatarIcon);
+
+        const contentDiv = document.createElement('div');
+        contentDiv.className = sender === 'user'
+            ? 'bg-gray-100 rounded-lg rounded-tr-none p-3 max-w-[80%]'
+            : 'bg-primary text-white rounded-lg rounded-tl-none p-3 max-w-[80%]';
+
+        const contentPara = document.createElement('p');
+        contentPara.textContent = message;
+        contentDiv.appendChild(contentPara);
+
+        if (sender === 'user') {
+            messageDiv.appendChild(contentDiv);
+            messageDiv.appendChild(avatarDiv);
+        } else {
+            messageDiv.appendChild(avatarDiv);
+            messageDiv.appendChild(contentDiv);
+        }
+
+        chatHistory.appendChild(messageDiv);
+        chatHistory.scrollTop = chatHistory.scrollHeight;
+
+        return messageDiv;
+    }
+
+    // 添加AI正在输入的指示器
+    function addTypingIndicator() {
+        const typingId = `typing-${Date.now()}`;
+        const typingDiv = document.createElement('div');
+        typingDiv.id = typingId;
+        typingDiv.className = 'flex items-start space-x-2';
+
+        const avatarDiv = document.createElement('div');
+        avatarDiv.className = 'flex-shrink-0 bg-gray-200 text-gray-700 rounded-full w-8 h-8 flex items-center justify-center';
+
+        const avatarIcon = document.createElement('i');
+        avatarIcon.className = 'fa fa-robot';
+        avatarDiv.appendChild(avatarIcon);
+
+        const contentDiv = document.createElement('div');
+        contentDiv.className = 'bg-primary text-white rounded-lg rounded-tl-none p-3 max-w-[80%]';
+
+        const typingIndicator = document.createElement('div');
+        typingIndicator.className = 'typing-indicator';
+
+        for (let i = 0; i < 3; i++) {
+            const dot = document.createElement('span');
+            typingIndicator.appendChild(dot);
+        }
+
+        contentDiv.appendChild(typingIndicator);
+
+        typingDiv.appendChild(avatarDiv);
+        typingDiv.appendChild(contentDiv);
+
+        chatHistory.appendChild(typingDiv);
+        chatHistory.scrollTop = chatHistory.scrollHeight;
+
+        return typingId;
+    }
+
+    // 移除AI正在输入的指示器
+    function removeTypingIndicator(typingId) {
+        const typingDiv = document.getElementById(typingId);
+        if (typingDiv) {
+            typingDiv.remove();
+        }
+    }
+
+    // 过滤AI输出中的多余标签
+    function filterAITags(content) {
+        // 移除已知的标签模式
+        const tagsToRemove = [
+            'hink> </thin',
+            '</think>',
+            '</think></think>'
+        ];
+
+        tagsToRemove.forEach(tag => {
+            content = content.split(tag).join('');
+        });
+
+        // 移除HTML标签
+        content = content.replace(/<[^>]*>/g, '');
+
+        return content;
+    }
+
+    // 调用流式API
+    async function callStreamingApi(model, message, typingIndicatorId) {
+        // 构建API URL
+        const apiUrl = `http://localhost:8090/api/v1/ollama/generate_stream?model=${encodeURIComponent(model)}&message=${encodeURIComponent(message)}`;
+
+        // 创建EventSource
+        const eventSource = new EventSource(apiUrl);
+
+        // 存储AI回复内容
+        let aiResponse = '';
+        let aiMessageElement = null;
+
+        // 处理消息事件
+        eventSource.onmessage = (event) => {
+            try {
+                // 解析服务器发送的JSON数据
+                const data = JSON.parse(event.data);
+
+                // 从result.output.content获取文本内容
+                let content = data.result?.output?.content || '';
+
+                // 过滤掉多余的标签
+                content = filterAITags(content);
+
+                // 如果content不为空，添加到AI回复中
+                if (content) {
+                    aiResponse += content;
+
+                    // 如果还没有创建AI消息元素，则创建它
+                    if (!aiMessageElement) {
+                        // 移除输入指示器
+                        removeTypingIndicator(typingIndicatorId);
+
+                        // 创建AI消息元素
+                        aiMessageElement = addMessageToChat(aiResponse, 'ai');
+                    } else {
+                        // 更新现有AI消息元素的内容
+                        aiMessageElement.querySelector('p').textContent = aiResponse;
+                        chatHistory.scrollTop = chatHistory.scrollHeight;
+                    }
+                }
+
+                // 检查是否结束
+                const finishReason = data.result?.metadata?.finishReason;
+                if (finishReason === 'STOP') {
+                    eventSource.close();
+                }
+            } catch (error) {
+                console.error('解析流数据失败:', error);
+                eventSource.close();
+            }
+        };
+
+        // 处理错误事件
+        eventSource.onerror = (error) => {
+            console.error('EventSource错误:', error);
+            eventSource.close();
+
+            // 如果还没有AI回复，显示错误消息
+            if (!aiMessageElement) {
+                removeTypingIndicator(typingIndicatorId);
+                addMessageToChat('抱歉，获取AI回复失败。', 'ai');
+            }
+        };
+
+        // 处理关闭事件
+        eventSource.onclose = () => {
+            console.log('EventSource连接已关闭');
+
+            // 如果AI回复为空，显示默认消息
+            if (aiResponse === '') {
+                removeTypingIndicator(typingIndicatorId);
+                addMessageToChat('AI没有返回任何内容。', 'ai');
+            }
+        };
+
+        // 返回一个Promise，当流结束时resolve
+        return new Promise((resolve) => {
+            const checkClosed = setInterval(() => {
+                if (eventSource.readyState === EventSource.CLOSED) {
+                    clearInterval(checkClosed);
+                    resolve();
+                }
+            }, 100);
+        });
+    }
+
+    // 主题切换功能
+    themeToggle.addEventListener('click', () => {
+        document.body.classList.toggle('dark');
+
+        if (document.body.classList.contains('dark')) {
+            document.body.classList.add('bg-gray-900', 'text-gray-100');
+            document.body.classList.remove('bg-gray-50', 'text-gray-800');
+            themeToggle.innerHTML = '<i class="fa fa-sun-o text-yellow-400"></i>';
+        } else {
+            document.body.classList.add('bg-gray-50', 'text-gray-800');
+            document.body.classList.remove('bg-gray-900', 'text-gray-100');
+            themeToggle.innerHTML = '<i class="fa fa-moon-o text-gray-600"></i>';
+        }
+    });
+
+    // 按下Enter键发送消息
+    messageInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            messageForm.dispatchEvent(new Event('submit'));
+        }
+    });
+
+    // 初始状态检查
+    window.addEventListener('load', () => {
+        statusIndicator.innerHTML = '<span class="inline-block w-2 h-2 bg-green-500 rounded-full mr-1"></span><span>已连接</span>';
+    });
+</script>
+</body>
+</html>

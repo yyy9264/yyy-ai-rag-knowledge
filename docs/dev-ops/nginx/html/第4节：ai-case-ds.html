@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI对话助手</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        .messages-container::-webkit-scrollbar {
+            width: 6px;
+        }
+        .messages-container::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 10px;
+        }
+        .messages-container::-webkit-scrollbar-thumb {
+            background: #c1c1c1;
+            border-radius: 10px;
+        }
+        .typewriter {
+            overflow: hidden;
+            white-space: pre-wrap;
+        }
+        .fade-in {
+            animation: fadeIn 0.3s ease-in;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen flex flex-col">
+<header class="bg-white shadow-sm py-4 px-6">
+    <div class="container mx-auto flex justify-between items-center">
+        <h1 class="text-2xl font-bold text-indigo-600">
+            <i class="fas fa-robot mr-2"></i>AI对话助手
+        </h1>
+        <div class="flex items-center space-x-4">
+            <span class="text-sm text-gray-500">模型: deepseek-r1:1.5b</span>
+            <div id="connection-status" class="w-3 h-3 rounded-full bg-green-500"></div>
+        </div>
+    </div>
+</header>
+
+<main class="flex-1 container mx-auto p-4 md:p-6 max-w-4xl">
+    <div id="messages" class="messages-container bg-white rounded-xl shadow-sm p-4 h-[calc(100vh-200px)] overflow-y-auto mb-4">
+        <div class="flex justify-start mb-4">
+            <div class="flex items-start space-x-2 max-w-[85%]">
+                <div class="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center">
+                    <i class="fas fa-robot text-indigo-600"></i>
+                </div>
+                <div class="bg-gray-100 rounded-2xl rounded-tl-none px-4 py-3">
+                    <p class="text-gray-800">您好！我是AI助手，有什么可以帮助您的吗？</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="bg-white rounded-xl shadow-sm p-4">
+        <form id="chat-form" class="flex space-x-2">
+            <div class="flex-1">
+                <input
+                        type="text"
+                        id="message-input"
+                        placeholder="输入您的问题..."
+                        class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                        autocomplete="off"
+                >
+            </div>
+            <button
+                    type="submit"
+                    id="send-button"
+                    class="px-6 py-3 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition-colors flex items-center space-x-2"
+            >
+                <span>发送</span>
+                <i class="fas fa-paper-plane"></i>
+            </button>
+        </form>
+        <div class="mt-2 flex justify-between text-xs text-gray-500">
+            <div>按Enter发送，Shift+Enter换行</div>
+            <div id="api-status" class="text-orange-500">等待连接...</div>
+        </div>
+    </div>
+</main>
+
+<footer class="bg-white border-t py-4 px-6">
+    <div class="container mx-auto text-center text-sm text-gray-500">
+        <p>AI对话助手 &copy; 2023 - 基于Spring AI框架实现</p>
+    </div>
+</footer>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const messagesContainer = document.getElementById('messages');
+        const chatForm = document.getElementById('chat-form');
+        const messageInput = document.getElementById('message-input');
+        const sendButton = document.getElementById('send-button');
+        const connectionStatus = document.getElementById('connection-status');
+        const apiStatus = document.getElementById('api-status');
+
+        let currentEventSource = null;
+        let isStreaming = false;
+        let reconnectAttempts = 0;
+        const maxReconnectAttempts = 3;
+
+        // 更新连接状态
+        function updateConnectionStatus(status, message) {
+            const statusColors = {
+                connected: 'bg-green-500',
+                connecting: 'bg-yellow-500',
+                error: 'bg-red-500',
+                disconnected: 'bg-gray-500'
+            };
+
+            // 移除所有状态类
+            Object.values(statusColors).forEach(color => {
+                connectionStatus.classList.remove(color);
+            });
+
+            // 添加当前状态类
+            connectionStatus.classList.add(statusColors[status]);
+
+            // 更新状态文本
+            if (message) {
+                apiStatus.textContent = message;
+
+                if (status === 'error') {
+                    apiStatus.classList.remove('text-gray-500', 'text-green-500');
+                    apiStatus.classList.add('text-red-500');
+                } else if (status === 'connected') {
+                    apiStatus.classList.remove('text-gray-500', 'text-red-500');
+                    apiStatus.classList.add('text-green-500');
+                } else {
+                    apiStatus.classList.remove('text-green-500', 'text-red-500');
+                    apiStatus.classList.add('text-gray-500');
+                }
+            }
+        }
+
+        // 滚动到消息底部
+        function scrollToBottom() {
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        // 添加用户消息
+        function addUserMessage(message) {
+            const messageElement = document.createElement('div');
+            messageElement.className = 'flex justify-end mb-4 fade-in';
+            messageElement.innerHTML = `
+                    <div class="flex items-start space-x-2 max-w-[85%]">
+                        <div class="bg-indigo-600 text-white rounded-2xl rounded-tr-none px-4 py-3">
+                            <p class="text-white">${message}</p>
+                        </div>
+                        <div class="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center">
+                            <i class="fas fa-user text-indigo-600"></i>
+                        </div>
+                    </div>
+                `;
+            messagesContainer.appendChild(messageElement);
+            scrollToBottom();
+        }
+
+        // 添加AI消息容器
+        function addAIMessageContainer() {
+            const messageElement = document.createElement('div');
+            messageElement.className = 'flex justify-start mb-4 fade-in';
+            messageElement.innerHTML = `
+                    <div class="flex items-start space-x-2 max-w-[85%]">
+                        <div class="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center">
+                            <i class="fas fa-robot text-indigo-600"></i>
+                        </div>
+                        <div class="bg-gray-100 rounded-2xl rounded-tl-none px-4 py-3 flex-1">
+                            <div id="ai-response" class="text-gray-800 min-h-[20px]"></div>
+                            <div id="loading-indicator" class="mt-2">
+                                <div class="flex space-x-1">
+                                    <div class="w-2 h-2 bg-gray-400 rounded-full animate-bounce"></div>
+                                    <div class="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 0.1s"></div>
+                                    <div class="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 0.2s"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            messagesContainer.appendChild(messageElement);
+            scrollToBottom();
+            return messageElement;
+        }
+
+        // 更新AI消息内容
+        function updateAIMessage(content) {
+            const aiResponseElement = document.getElementById('ai-response');
+            if (aiResponseElement) {
+                aiResponseElement.textContent = content;
+                scrollToBottom();
+            }
+        }
+
+        // 显示加载指示器
+        function showLoadingIndicator() {
+            const loadingIndicator = document.getElementById('loading-indicator');
+            if (loadingIndicator) {
+                loadingIndicator.classList.remove('hidden');
+            }
+        }
+
+        // 隐藏加载指示器
+        function hideLoadingIndicator() {
+            const loadingIndicator = document.getElementById('loading-indicator');
+            if (loadingIndicator) {
+                loadingIndicator.classList.add('hidden');
+            }
+        }
+
+        // 发送消息到服务器
+        function sendMessage(message) {
+            if (isStreaming) {
+                alert('请等待当前回复完成后再发送新消息');
+                return;
+            }
+
+            addUserMessage(message);
+
+            // 创建AI消息容器
+            const aiMessageElement = addAIMessageContainer();
+            showLoadingIndicator();
+
+            // 禁用输入和发送按钮
+            messageInput.disabled = true;
+            sendButton.disabled = true;
+            isStreaming = true;
+
+            // 构建API URL - 根据您的实际后端地址修改
+            const baseUrl = 'http://localhost:8090'; // 修改为您的实际后端地址
+            const model = 'deepseek-r1:1.5b';
+            const apiUrl = `${baseUrl}/api/v1/ollama/generate_stream?model=${encodeURIComponent(model)}&message=${encodeURIComponent(message)}`;
+
+            console.log('尝试连接到:', apiUrl);
+            updateConnectionStatus('connecting', '连接中...');
+
+            // 创建EventSource
+            try {
+                currentEventSource = new EventSource(apiUrl);
+                let aiResponse = '';
+
+                currentEventSource.onopen = function() {
+                    console.log('EventSource连接已建立');
+                    updateConnectionStatus('connected', '连接成功');
+                    reconnectAttempts = 0; // 重置重连计数
+                };
+
+                currentEventSource.onmessage = function(event) {
+                    try {
+                        console.log('收到数据:', event.data);
+
+                        // 检查是否是空行或特殊标记
+                        if (event.data.trim() === '') {
+                            return;
+                        }
+
+                        // 尝试解析JSON数据
+                        const data = JSON.parse(event.data);
+
+                        // 检查数据格式是否符合预期
+                        if (data && data.result && data.result.output) {
+                            const content = data.result.output.content || '';
+
+                            // 累加内容
+                            aiResponse += content;
+
+                            // 更新显示
+                            updateAIMessage(aiResponse);
+
+                            // 检查是否结束
+                            if (data.result.metadata && data.result.metadata.finishReason === 'STOP') {
+                                console.log('收到结束信号');
+                                currentEventSource.close();
+                                hideLoadingIndicator();
+                                messageInput.disabled = false;
+                                sendButton.disabled = false;
+                                isStreaming = false;
+                                messageInput.focus();
+                                updateConnectionStatus('connected', '就绪');
+                            }
+                        } else {
+                            console.warn('数据格式不符合预期:', data);
+                        }
+                    } catch (error) {
+                        console.error('解析响应数据出错:', error, '原始数据:', event.data);
+                    }
+                };
+
+                currentEventSource.onerror = function(event) {
+                    console.error('EventSource错误:', event);
+
+                    // 检查连接状态
+                    if (event.target.readyState === EventSource.CLOSED) {
+                        console.log('连接已关闭');
+                        updateConnectionStatus('error', '连接已关闭');
+                    } else {
+                        updateConnectionStatus('error', '连接出错');
+                    }
+
+                    // 如果没有收到任何响应，显示错误消息
+                    if (!aiResponse) {
+                        updateAIMessage('抱歉，连接服务器时出现错误。请检查：\n1. 后端服务是否运行在 localhost:8090\n2. 后端服务是否支持CORS\n3. 网络连接是否正常');
+                    }
+
+                    hideLoadingIndicator();
+                    messageInput.disabled = false;
+                    sendButton.disabled = false;
+                    isStreaming = false;
+
+                    // 尝试重新连接
+                    if (reconnectAttempts < maxReconnectAttempts) {
+                        reconnectAttempts++;
+                        console.log(`尝试重新连接 (${reconnectAttempts}/${maxReconnectAttempts})`);
+                        setTimeout(() => {
+                            if (isStreaming) {
+                                sendMessage(message);
+                            }
+                        }, 1000 * reconnectAttempts);
+                    } else {
+                        console.log('已达到最大重连次数');
+                    }
+
+                    if (currentEventSource) {
+                        currentEventSource.close();
+                    }
+                };
+
+            } catch (error) {
+                console.error('创建EventSource时出错:', error);
+                updateAIMessage('创建连接时出错: ' + error.message);
+                hideLoadingIndicator();
+                messageInput.disabled = false;
+                sendButton.disabled = false;
+                isStreaming = false;
+                updateConnectionStatus('error', '连接失败');
+            }
+        }
+
+        // 处理表单提交
+        chatForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            const message = messageInput.value.trim();
+
+            if (message) {
+                sendMessage(message);
+                messageInput.value = '';
+            }
+        });
+
+        // 处理Enter键和Shift+Enter
+        messageInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') {
+                if (e.shiftKey) {
+                    // Shift+Enter 换行
+                    return;
+                } else {
+                    // Enter 发送
+                    e.preventDefault();
+                    chatForm.dispatchEvent(new Event('submit'));
+                }
+            }
+        });
+
+        // 初始状态
+        updateConnectionStatus('disconnected', '等待输入...');
+
+        // 初始焦点在输入框
+        messageInput.focus();
+    });
+</script>
+</body>
+</html>

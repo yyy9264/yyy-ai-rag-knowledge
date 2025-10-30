@@ -28,7 +28,7 @@ import java.util.stream.Collectors;
 
 @SpringBootTest
 @Slf4j
-@RunWith(SpringRunner.class)
+@RunWith(SpringRunner.class) //告诉 JUnit 使用 Spring 提供的测试运行器来执行测试用例。
 public class RAGTest {
     @Resource
     private OllamaChatClient ollamaChatClient;

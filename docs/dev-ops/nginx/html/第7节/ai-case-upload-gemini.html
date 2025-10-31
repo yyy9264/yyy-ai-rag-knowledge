@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>知识库文件上传</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Font Awesome 图标库 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        /* 自定义拖拽区域的激活样式 */
+        .drag-active {
+            border-color: #3b82f6; /* blue-500 */
+            background-color: #eff6ff; /* blue-50 */
+        }
+        /* 进度条动画 */
+        .progress-bar-inner {
+            transition: width 0.3s ease-in-out;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 flex items-center justify-center min-h-screen">
+
+<div class="w-full max-w-2xl mx-auto p-4 sm:p-8">
+    <div class="bg-white rounded-2xl shadow-lg p-8">
+        <!-- 标题和描述 -->
+        <div class="text-center mb-8">
+            <h1 class="text-3xl font-bold text-gray-800">上传知识库文件</h1>
+            <p class="text-gray-500 mt-2">创建一个新的知识库或向现有知识库中添加文件。</p>
+        </div>
+
+        <form id="upload-form" class="space-y-6">
+            <!-- 知识库名称输入 -->
+            <div>
+                <label for="rag-tag" class="block text-sm font-medium text-gray-700 mb-1">知识库名称 (ragTag)</label>
+                <input type="text" id="rag-tag" name="rag-tag" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="例如: project-docs-v1" required>
+            </div>
+
+            <!-- 文件拖拽区域 -->
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">知识库文件</label>
+                <div id="drop-zone" class="relative flex flex-col items-center justify-center w-full p-8 border-2 border-dashed border-gray-300 rounded-lg cursor-pointer hover:border-blue-400 transition-colors duration-300">
+                    <div class="text-center">
+                        <i class="fas fa-cloud-upload-alt text-4xl text-gray-400"></i>
+                        <p class="mt-2 text-lg text-gray-600">拖拽文件到此处</p>
+                        <p class="text-sm text-gray-500">或 <span class="font-semibold text-blue-500">点击选择文件</span></p>
+                        <p class="text-xs text-gray-400 mt-2">支持的文件类型: MD, TXT, SQL</p>
+                    </div>
+                    <input type="file" id="file-input" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" multiple accept=".md,.txt,.sql">
+                </div>
+            </div>
+
+            <!-- 文件列表预览 -->
+            <div id="file-list-container" class="hidden">
+                <h3 class="text-sm font-medium text-gray-700 mb-2">已选择的文件:</h3>
+                <ul id="file-list" class="space-y-2">
+                    <!-- 文件项将通过 JS 动态插入 -->
+                </ul>
+            </div>
+
+            <!-- 上传进度条 -->
+            <div id="progress-container" class="hidden w-full bg-gray-200 rounded-full">
+                <div id="progress-bar" class="progress-bar-inner bg-blue-600 text-xs font-medium text-blue-100 text-center p-0.5 leading-none rounded-full" style="width: 0%">0%</div>
+            </div>
+
+            <!-- 状态消息提示 -->
+            <div id="status-message" class="text-center"></div>
+
+            <!-- 提交按钮 -->
+            <div>
+                <button type="submit" id="upload-btn" class="w-full bg-gray-800 text-white font-semibold py-3 px-4 rounded-lg hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-800 transition-all duration-300 disabled:bg-gray-400">
+                    <i class="fas fa-paper-plane mr-2"></i> 上传文件
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        // --- 变量声明 (保持不变) ---
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const uploadForm = document.getElementById('upload-form');
+        const fileListContainer = document.getElementById('file-list-container');
+        const fileList = document.getElementById('file-list');
+        const ragTagInput = document.getElementById('rag-tag');
+        const uploadBtn = document.getElementById('upload-btn');
+        const progressContainer = document.getElementById('progress-container');
+        const progressBar = document.getElementById('progress-bar');
+        const statusMessage = document.getElementById('status-message');
+
+        let selectedFiles = [];
+        const allowedExtensions = ['.md', '.txt', '.sql'];
+
+        // --- 事件监听 (保持不变) ---
+        dropZone.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', (e) => handleFiles(e.target.files));
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => dropZone.addEventListener(eventName, preventDefaults, false));
+        function preventDefaults(e) { e.preventDefault(); e.stopPropagation(); }
+        ['dragenter', 'dragover'].forEach(eventName => dropZone.addEventListener(eventName, () => dropZone.classList.add('drag-active'), false));
+        ['dragleave', 'drop'].forEach(eventName => dropZone.addEventListener(eventName, () => dropZone.classList.remove('drag-active'), false));
+        dropZone.addEventListener('drop', (e) => handleFiles(e.dataTransfer.files));
+        uploadForm.addEventListener('submit', (e) => { e.preventDefault(); uploadFiles(); });
+
+
+        // --- 核心函数 (部分有修改) ---
+        function handleFiles(files) {
+            for (const file of files) {
+                const fileExtension = '.' + file.name.split('.').pop().toLowerCase();
+                if (allowedExtensions.includes(fileExtension) && !selectedFiles.some(f => f.name === file.name && f.size === file.size)) {
+                    selectedFiles.push(file);
+                } else {
+                    alert(`文件 "${file.name}" 类型不被支持或已存在。`);
+                }
+            }
+            renderFileList();
+        }
+
+        function renderFileList() {
+            if (selectedFiles.length === 0) {
+                fileListContainer.classList.add('hidden');
+                return;
+            }
+            fileListContainer.classList.remove('hidden');
+            fileList.innerHTML = '';
+            selectedFiles.forEach((file, index) => {
+                const li = document.createElement('li');
+                li.className = 'flex items-center justify-between bg-gray-100 p-2 rounded-lg';
+                const fileIcon = getFileIcon(file.name);
+                const fileSize = (file.size / 1024).toFixed(2) + ' KB';
+                li.innerHTML = `
+                <div class="flex items-center overflow-hidden">
+                    ${fileIcon}
+                    <span class="ml-2 text-sm text-gray-800 truncate" title="${file.name}">${file.name}</span>
+                </div>
+                <div class="flex items-center">
+                    <span class="text-sm text-gray-500 mr-4">${fileSize}</span>
+                    <button type="button" class="text-red-500 hover:text-red-700" data-index="${index}">
+                        <i class="fas fa-trash-alt"></i>
+                    </button>
+                </div>
+            `;
+                fileList.appendChild(li);
+            });
+            fileList.querySelectorAll('button').forEach(button => {
+                button.addEventListener('click', (e) => {
+                    removeFile(parseInt(e.currentTarget.dataset.index, 10));
+                });
+            });
+        }
+
+        function removeFile(index) {
+            selectedFiles.splice(index, 1);
+            renderFileList();
+        }
+
+        function getFileIcon(fileName) {
+            if (fileName.endsWith('.md')) return '<i class="fas fa-file-alt text-gray-600"></i>';
+            if (fileName.endsWith('.txt')) return '<i class="far fa-file-alt text-gray-600"></i>';
+            if (fileName.endsWith('.sql')) return '<i class="fas fa-database text-gray-600"></i>';
+            return '<i class="fas fa-file text-gray-600"></i>';
+        }
+
+        function uploadFiles() {
+            if (selectedFiles.length === 0) {
+                setStatus('请至少选择一个文件。', 'error');
+                return;
+            }
+            if (!ragTagInput.value.trim()) {
+                setStatus('知识库名称不能为空。', 'error');
+                ragTagInput.focus();
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('ragTag', ragTagInput.value.trim());
+            selectedFiles.forEach(file => formData.append('file', file));
+
+            const xhr = new XMLHttpRequest();
+            const apiUrl = 'http://localhost:8090/api/v1/rag/file/upload';
+
+            xhr.open('POST', apiUrl, true);
+
+            xhr.upload.onprogress = function(e) {
+                if (e.lengthComputable) {
+                    const percentComplete = Math.round((e.loaded / e.total) * 100);
+                    progressContainer.classList.remove('hidden');
+                    progressBar.style.width = percentComplete + '%';
+                    progressBar.textContent = percentComplete + '%';
+                }
+            };
+
+            xhr.onload = function() {
+                uploadBtn.disabled = false;
+                // *** 新增调用点 1 ***
+                // 无论成功失败，都在请求结束后准备重置UI
+                resetUploadUI();
+
+                if (xhr.status === 200) {
+                    try {
+                        const response = JSON.parse(xhr.responseText);
+                        if (response.code === '0000') {
+                            setStatus('文件上传成功！', 'success');
+                            selectedFiles = [];
+                            ragTagInput.value = '';
+                            renderFileList();
+                        } else {
+                            setStatus(`上传失败: ${response.info}`, 'error');
+                        }
+                    } catch (e) {
+                        setStatus('解析服务器响应失败。', 'error');
+                    }
+                } else {
+                    setStatus(`上传出错: 服务器返回状态 ${xhr.status}`, 'error');
+                }
+            };
+
+            xhr.onerror = function() {
+                uploadBtn.disabled = false;
+                setStatus('网络错误，无法连接到服务器。', 'error');
+                // *** 新增调用点 2 ***
+                // 网络错误时也要重置UI
+                resetUploadUI();
+            };
+
+            setStatus('', 'clear');
+            uploadBtn.disabled = true;
+            xhr.send(formData);
+        }
+
+        function setStatus(message, type) {
+            statusMessage.innerHTML = message;
+            statusMessage.className = 'text-center p-2 rounded-lg ';
+            switch(type) {
+                case 'success': statusMessage.classList.add('bg-green-100', 'text-green-700'); break;
+                case 'error': statusMessage.classList.add('bg-red-100', 'text-red-700'); break;
+                default: statusMessage.innerHTML = ''; statusMessage.className = '';
+            }
+        }
+
+        // *** 新增的函数 ***
+        /**
+         * 重置上传UI，在2秒后隐藏进度条
+         */
+        function resetUploadUI() {
+            setTimeout(() => {
+                progressContainer.classList.add('hidden');
+                // 将进度条状态重置为0，为下一次上传做准备
+                progressBar.style.width = '0%';
+                progressBar.textContent = '0%';
+            }, 2000); // 延迟2000毫秒 (2秒)
+        }
+    });
+</script>
+
+</body>
+</html>

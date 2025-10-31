@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 对话</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        /* For Webkit browsers */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #888;
+            border-radius: 3px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+
+        .chat-container {
+            display: flex;
+            height: 100vh;
+            background-color: #f9fafb;
+        }
+    </style>
+</head>
+<body class="bg-gray-100">
+
+<div class="chat-container">
+    <!-- Sidebar -->
+    <aside class="w-64 bg-white border-r border-gray-200 flex flex-col p-4">
+        <button id="new-chat-btn" class="w-full bg-gray-800 text-white py-2 px-4 rounded-lg hover:bg-gray-700 transition-colors duration-200 flex items-center justify-center">
+            <i class="fas fa-plus mr-2"></i> 新建聊天
+        </button>
+
+        <div class="mt-4">
+            <button id="toggle-chats-btn" class="w-full text-left text-gray-600 font-semibold focus:outline-none">
+                <i class="fas fa-chevron-down mr-2 transition-transform duration-200"></i>
+                聊天列表
+            </button>
+            <ul id="chat-list" class="mt-2 space-y-2">
+                <!-- Chat items will be dynamically inserted here -->
+            </ul>
+        </div>
+    </aside>
+
+    <!-- Main Chat Area -->
+    <main class="flex-1 flex flex-col">
+        <header class="bg-white border-b border-gray-200 p-4 flex justify-between items-center">
+            <h1 id="current-chat-title" class="text-xl font-semibold text-gray-800">和 AI 对话</h1>
+            <div class="flex items-center space-x-4">
+                <button class="text-gray-500 hover:text-gray-700"><i class="fas fa-cog"></i></button>
+            </div>
+        </header>
+
+        <div id="chat-messages" class="flex-1 overflow-y-auto p-6 space-y-4">
+            <!-- Messages will be dynamically inserted here -->
+            <div class="flex justify-center items-center h-full">
+                <div class="text-center">
+                    <div class="p-4 bg-white rounded-lg shadow-md inline-block">
+                        <span class="text-green-500"><i class="fas fa-circle-notch fa-spin"></i></span>
+                        <span class="ml-2 text-gray-700">Ollama正在运行</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <footer class="bg-white border-t border-gray-200 p-4">
+            <div class="relative">
+                <textarea id="message-input" class="w-full p-3 pr-28 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none" placeholder="输入一条消息..." rows="1"></textarea>
+                <button id="send-btn" class="absolute right-4 top-1/2 -translate-y-1/2 bg-gray-800 text-white px-4 py-2 rounded-lg hover:bg-gray-700 transition-colors duration-200">
+                    <i class="fas fa-paper-plane"></i> 提交
+                </button>
+            </div>
+        </footer>
+    </main>
+</div>
+
+
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const newChatBtn = document.getElementById('new-chat-btn');
+        const toggleChatsBtn = document.getElementById('toggle-chats-btn');
+        const chatList = document.getElementById('chat-list');
+        const currentChatTitle = document.getElementById('current-chat-title');
+        const chatMessages = document.getElementById('chat-messages');
+        const messageInput = document.getElementById('message-input');
+        const sendBtn = document.getElementById('send-btn');
+
+        let chats = [];
+        let activeChatId = null;
+
+        const renderChatList = () => {
+            chatList.innerHTML = '';
+            chats.forEach(chat => {
+                const isActive = chat.id === activeChatId;
+                const li = document.createElement('li');
+                li.className = `group flex items-center justify-between p-2 rounded-lg cursor-pointer ${isActive ? 'bg-gray-200' : 'hover:bg-gray-100'}`;
+                li.dataset.chatId = chat.id;
+
+                const span = document.createElement('span');
+                span.className = 'truncate';
+                span.textContent = chat.title;
+                li.appendChild(span);
+
+                if (isActive) {
+                    const actions = document.createElement('div');
+                    actions.className = 'flex items-center space-x-2';
+
+                    const renameBtn = document.createElement('button');
+                    renameBtn.className = 'text-gray-500 hover:text-gray-700';
+                    renameBtn.innerHTML = '<i class="fas fa-pen"></i>';
+                    renameBtn.onclick = (e) => {
+                        e.stopPropagation();
+                        renameChat(chat.id);
+                    };
+                    actions.appendChild(renameBtn);
+
+                    const deleteBtn = document.createElement('button');
+                    deleteBtn.className = 'text-gray-500 hover:text-gray-700';
+                    deleteBtn.innerHTML = '<i class="fas fa-trash"></i>';
+                    deleteBtn.onclick = (e) => {
+                        e.stopPropagation();
+                        deleteChat(chat.id);
+                    };
+                    actions.appendChild(deleteBtn);
+                    li.appendChild(actions);
+                }
+
+                li.onclick = () => selectChat(chat.id);
+                chatList.appendChild(li);
+            });
+        };
+
+        const renderMessages = () => {
+            chatMessages.innerHTML = '';
+            const activeChat = chats.find(c => c.id === activeChatId);
+            if (activeChat && activeChat.messages.length > 0) {
+                activeChat.messages.forEach(msg => {
+                    appendMessage(msg.sender, msg.text);
+                });
+            } else {
+                chatMessages.innerHTML = `<div class="flex justify-center items-center h-full">
+                                                <div class="text-center">
+                                                    <div class="p-4 bg-white rounded-lg shadow-md inline-block">
+                                                        <span class="text-green-500"><i class="fas fa-circle-notch fa-spin"></i></span>
+                                                        <span class="ml-2 text-gray-700">Ollama正在运行</span>
+                                                    </div>
+                                                </div>
+                                           </div>`;
+            }
+        };
+
+        const createNewChat = () => {
+            const newChatId = Date.now();
+            const newChat = {
+                id: newChatId,
+                title: `新的聊天 ${chats.length + 1}`,
+                messages: []
+            };
+            chats.unshift(newChat);
+            selectChat(newChatId);
+        };
+
+        const selectChat = (chatId) => {
+            activeChatId = chatId;
+            const chat = chats.find(c => c.id === chatId);
+            currentChatTitle.textContent = chat.title;
+            renderChatList();
+            renderMessages();
+        };
+
+        const renameChat = (chatId) => {
+            const chat = chats.find(c => c.id === chatId);
+            const newTitle = prompt('输入新的聊天标题:', chat.title);
+            if (newTitle && newTitle.trim() !== '') {
+                chat.title = newTitle.trim();
+                currentChatTitle.textContent = newTitle.trim();
+                renderChatList();
+            }
+        };
+
+        const deleteChat = (chatId) => {
+            if (confirm('你确定要删除这个聊天吗?')) {
+                chats = chats.filter(c => c.id !== chatId);
+                if (activeChatId === chatId) {
+                    activeChatId = chats.length > 0 ? chats[0].id : null;
+                    if(activeChatId) {
+                        selectChat(activeChatId);
+                    } else {
+                        currentChatTitle.textContent = '和 AI 对话';
+                        renderMessages();
+                    }
+                }
+                renderChatList();
+            }
+        };
+
+
+        const appendMessage = (sender, text, isStreaming = false) => {
+            const messageWrapper = document.createElement('div');
+            messageWrapper.className = `flex ${sender === 'user' ? 'justify-end' : 'justify-start'}`;
+
+            const messageBubble = document.createElement('div');
+            messageBubble.className = `max-w-md p-3 rounded-lg ${sender === 'user' ? 'bg-gray-800 text-white' : 'bg-white border'}`;
+            messageBubble.textContent = text;
+
+            if (sender === 'ai' && isStreaming) {
+                messageBubble.dataset.streaming = true;
+            }
+
+            messageWrapper.appendChild(messageBubble);
+            chatMessages.appendChild(messageWrapper);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        };
+
+        const handleSendMessage = () => {
+            const messageText = messageInput.value.trim();
+            if (messageText === '' || !activeChatId) {
+                if(!activeChatId) alert('请先新建一个聊天!');
+                return;
+            }
+
+            if (chatMessages.querySelector('.text-center')) {
+                chatMessages.innerHTML = '';
+            }
+
+            const activeChat = chats.find(c => c.id === activeChatId);
+            activeChat.messages.push({ sender: 'user', text: messageText });
+            appendMessage('user', messageText);
+
+            messageInput.value = '';
+            messageInput.style.height = 'auto';
+
+            // AI Response (Streaming)
+            getAIStreamResponse(messageText);
+        };
+
+        const getAIStreamResponse = (message) => {
+            const model = 'deepseek-r1:1.5b'; // Or any other model
+            const apiUrl = `http://localhost:8090/api/v1/ollama/generate_stream?model=${encodeURIComponent(model)}&message=${encodeURIComponent(message)}`;
+            const eventSource = new EventSource(apiUrl);
+
+            let aiMessageBubble = null;
+
+            eventSource.onopen = function() {
+                const messageWrapper = document.createElement('div');
+                messageWrapper.className = 'flex justify-start';
+                aiMessageBubble = document.createElement('div');
+                aiMessageBubble.className = 'max-w-md p-3 rounded-lg bg-white border';
+                aiMessageBubble.innerHTML = '<i class="fas fa-spinner fa-pulse"></i>';
+                messageWrapper.appendChild(aiMessageBubble);
+                chatMessages.appendChild(messageWrapper);
+                chatMessages.scrollTop = chatMessages.scrollHeight;
+            };
+
+            eventSource.onmessage = function(event) {
+                if (!aiMessageBubble.dataset.initialized) {
+                    aiMessageBubble.innerHTML = ''; // Clear the spinner on first message
+                    aiMessageBubble.dataset.initialized = true;
+                }
+
+                // Assuming the data format is a string containing an array of objects
+                const dataString = event.data;
+                try {
+                    // Attempt to parse the string as a JSON array
+                    const dataArray = JSON.parse(dataString);
+
+                    dataArray.forEach(item => {
+                        const content = item.result?.output?.content;
+                        const finishReason = item.result?.metadata?.finishReason;
+
+                        if (content) {
+                            aiMessageBubble.textContent += content;
+                            chatMessages.scrollTop = chatMessages.scrollHeight;
+                        }
+
+                        if (finishReason === 'STOP') {
+                            const activeChat = chats.find(c => c.id === activeChatId);
+                            if (activeChat) {
+                                activeChat.messages.push({ sender: 'ai', text: aiMessageBubble.textContent });
+                            }
+                            eventSource.close();
+                        }
+                    });
+
+                } catch (e) {
+                    console.error('Error parsing JSON from stream:', e, 'Data:', dataString);
+                }
+            };
+
+            eventSource.onerror = function(err) {
+                console.error("EventSource failed:", err);
+                aiMessageBubble.textContent = '抱歉，请求出错。';
+                eventSource.close();
+            };
+        };
+
+        // Event Listeners
+        newChatBtn.addEventListener('click', createNewChat);
+
+        toggleChatsBtn.addEventListener('click', () => {
+            chatList.classList.toggle('hidden');
+            toggleChatsBtn.querySelector('i').classList.toggle('rotate-180');
+        });
+
+        sendBtn.addEventListener('click', handleSendMessage);
+        messageInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                handleSendMessage();
+            }
+        });
+
+        messageInput.addEventListener('input', () => {
+            messageInput.style.height = 'auto';
+            messageInput.style.height = (messageInput.scrollHeight) + 'px';
+        });
+
+        // Initial setup
+        createNewChat();
+    });
+</script>
+
+</body>
+</html>

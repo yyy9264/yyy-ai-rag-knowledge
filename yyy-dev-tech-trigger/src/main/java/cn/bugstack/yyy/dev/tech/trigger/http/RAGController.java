@@ -41,7 +41,7 @@ public class RAGController implements IRAGService {
                         .build();
     }
 
-    @RequestMapping(value = "upload_file", method = RequestMethod.POST,headers = "Content-Type=multipart/form-data")
+    @RequestMapping(value = "file/upload", method = RequestMethod.POST,headers = "Content-Type=multipart/form-data")
     @Override
     public Response<String> uploadFile(@RequestParam("ragTag") String ragTag, @RequestParam("file") List<MultipartFile> files) {
         log.info("上传知识库开始");

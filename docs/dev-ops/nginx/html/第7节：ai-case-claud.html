@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI对话系统</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-50 h-screen flex overflow-hidden">
+<!-- 侧边栏 -->
+<div id="sidebar" class="w-64 bg-white border-r border-gray-200 h-full flex flex-col">
+    <div class="p-4 border-b border-gray-200 flex justify-between items-center">
+        <h1 class="text-xl font-semibold text-gray-800">AI对话</h1>
+        <button id="newChatBtn" class="bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded-md text-sm transition-colors">
+            新建聊天
+        </button>
+    </div>
+    <div id="chatList" class="flex-1 overflow-y-auto p-2">
+        <!-- 聊天列表将在这里动态生成 -->
+    </div>
+</div>
+
+<!-- 主内容区 -->
+<div class="flex-1 flex flex-col h-full">
+    <!-- 顶部状态栏 -->
+    <div class="bg-white border-b border-gray-200 p-4 flex items-center">
+        <div id="currentChatInfo" class="flex-1">
+            <span id="currentChatTitle" class="font-medium text-gray-800">选择或新建一个聊天</span>
+        </div>
+        <div id="chatActions" class="hidden">
+            <button id="renameChatBtn" class="text-gray-500 hover:text-gray-700 mx-2">
+                <i class="fas fa-edit"></i>
+            </button>
+            <button id="deleteChatBtn" class="text-gray-500 hover:text-red-500 mx-2">
+                <i class="fas fa-trash"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- 消息区域 -->
+    <div id="messageContainer" class="flex-1 overflow-y-auto p-4 bg-gray-50">
+        <div class="flex flex-col items-center justify-center h-full text-gray-500">
+            <div class="text-center p-6 max-w-md">
+                <i class="fas fa-robot text-5xl mb-4 text-blue-500"></i>
+                <h2 class="text-xl font-semibold mb-2">开始一个新的对话</h2>
+                <p>选择左侧的聊天或创建一个新的聊天来开始</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 输入区域 -->
+    <div class="bg-white border-t border-gray-200 p-4">
+        <div class="flex items-center">
+            <div class="flex-1 relative">
+                    <textarea id="messageInput"
+                              class="w-full border border-gray-300 rounded-lg px-4 py-2 pr-10 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
+                              placeholder="输入消息..."
+                              rows="1"></textarea>
+                <div id="modelSelector" class="absolute right-3 top-2 text-gray-500 cursor-pointer">
+                    <span id="currentModel">deepseek-r1</span>
+                    <i class="fas fa-chevron-down ml-1 text-xs"></i>
+                </div>
+                <div id="modelDropdown" class="hidden absolute right-0 bottom-full mb-1 bg-white border border-gray-200 rounded-md shadow-lg z-10">
+                    <ul class="py-1">
+                        <li class="px-4 py-2 hover:bg-gray-100 cursor-pointer" data-model="deepseek-r1">deepseek-r1</li>
+                        <li class="px-4 py-2 hover:bg-gray-100 cursor-pointer" data-model="deepseek-r1:1.5b">deepseek-r1:1.5b</li>
+                        <li class="px-4 py-2 hover:bg-gray-100 cursor-pointer" data-model="llama3">llama3</li>
+                    </ul>
+                </div>
+            </div>
+            <button id="sendBtn" class="ml-2 bg-blue-500 hover:bg-blue-600 text-white p-2 rounded-full disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
+                <i class="fas fa-paper-plane"></i>
+            </button>
+        </div>
+        <div class="text-xs text-gray-500 mt-2 flex justify-between">
+            <span>按 Enter 发送，Shift+Enter 换行</span>
+            <span id="statusIndicator" class="hidden">
+                    <i class="fas fa-circle-notch fa-spin mr-1"></i>
+                    <span id="statusText">正在生成回答...</span>
+                </span>
+        </div>
+    </div>
+</div>
+
+<!-- 重命名对话模态框 -->
+<div id="renameModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center hidden z-50">
+    <div class="bg-white rounded-lg p-6 w-80">
+        <h3 class="text-lg font-semibold mb-4">重命名对话</h3>
+        <input type="text" id="newChatName" class="w-full border border-gray-300 rounded px-3 py-2 mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500">
+        <div class="flex justify-end">
+            <button id="cancelRename" class="text-gray-600 hover:text-gray-800 mr-4">取消</button>
+            <button id="confirmRename" class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-1 rounded">确定</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // 全局变量
+    let chats = [];
+    let currentChatId = null;
+    let isGenerating = false;
+    let currentModel = 'deepseek-r1:1.5b';
+
+    // DOM元素
+    const elements = {
+        sidebar: document.getElementById('sidebar'),
+        chatList: document.getElementById('chatList'),
+        newChatBtn: document.getElementById('newChatBtn'),
+        messageContainer: document.getElementById('messageContainer'),
+        messageInput: document.getElementById('messageInput'),
+        sendBtn: document.getElementById('sendBtn'),
+        currentChatTitle: document.getElementById('currentChatTitle'),
+        chatActions: document.getElementById('chatActions'),
+        renameChatBtn: document.getElementById('renameChatBtn'),
+        deleteChatBtn: document.getElementById('deleteChatBtn'),
+        renameModal: document.getElementById('renameModal'),
+        newChatName: document.getElementById('newChatName'),
+        confirmRename: document.getElementById('confirmRename'),
+        cancelRename: document.getElementById('cancelRename'),
+        statusIndicator: document.getElementById('statusIndicator'),
+        statusText: document.getElementById('statusText'),
+        modelSelector: document.getElementById('modelSelector'),
+        modelDropdown: document.getElementById('modelDropdown'),
+        currentModel: document.getElementById('currentModel')
+    };
+
+    // 初始化
+    function init() {
+        // 从本地存储加载聊天记录
+        loadChats();
+
+        // 事件监听器
+        elements.newChatBtn.addEventListener('click', createNewChat);
+        elements.sendBtn.addEventListener('click', sendMessage);
+        elements.messageInput.addEventListener('keydown', handleInputKeydown);
+        elements.renameChatBtn.addEventListener('click', openRenameModal);
+        elements.deleteChatBtn.addEventListener('click', deleteCurrentChat);
+        elements.confirmRename.addEventListener('click', renameCurrentChat);
+        elements.cancelRename.addEventListener('click', closeRenameModal);
+        elements.modelSelector.addEventListener('click', toggleModelDropdown);
+
+        // 模型选择下拉菜单
+        document.querySelectorAll('#modelDropdown li').forEach(item => {
+            item.addEventListener('click', () => {
+                currentModel = item.getAttribute('data-model');
+                elements.currentModel.textContent = currentModel;
+                elements.modelDropdown.classList.add('hidden');
+            });
+        });
+
+        // 点击外部关闭模型下拉菜单
+        document.addEventListener('click', (e) => {
+            if (!elements.modelSelector.contains(e.target) && !elements.modelDropdown.contains(e.target)) {
+                elements.modelDropdown.classList.add('hidden');
+            }
+        });
+
+        // 自动调整文本区域高度
+        elements.messageInput.addEventListener('input', () => {
+            elements.messageInput.style.height = 'auto';
+            elements.messageInput.style.height = (elements.messageInput.scrollHeight) + 'px';
+        });
+
+        // 如果没有聊天，创建一个新的
+        if (chats.length === 0) {
+            createNewChat();
+        } else {
+            renderChatList();
+            // 如果有当前聊天ID，选择它
+            if (currentChatId && chats.some(chat => chat.id === currentChatId)) {
+                selectChat(currentChatId);
+            } else {
+                // 否则选择第一个聊天
+                selectChat(chats[0].id);
+            }
+        }
+    }
+
+    // 加载聊天记录
+    function loadChats() {
+        const savedChats = localStorage.getItem('aiChats');
+        if (savedChats) {
+            chats = JSON.parse(savedChats);
+        }
+
+        const savedCurrentChatId = localStorage.getItem('currentChatId');
+        if (savedCurrentChatId) {
+            currentChatId = savedCurrentChatId;
+        }
+
+        const savedModel = localStorage.getItem('currentModel');
+        if (savedModel) {
+            currentModel = savedModel;
+            elements.currentModel.textContent = currentModel;
+        }
+    }
+
+    // 保存聊天记录
+    function saveChats() {
+        localStorage.setItem('aiChats', JSON.stringify(chats));
+        localStorage.setItem('currentChatId', currentChatId);
+        localStorage.setItem('currentModel', currentModel);
+    }
+
+    // 创建新聊天
+    function createNewChat() {
+        const newChat = {
+            id: Date.now().toString(),
+            title: '新对话',
+            messages: []
+        };
+
+        chats.unshift(newChat); // 添加到数组开头
+        saveChats();
+        renderChatList();
+        selectChat(newChat.id);
+    }
+
+    // 渲染聊天列表
+    function renderChatList() {
+        elements.chatList.innerHTML = '';
+
+        chats.forEach(chat => {
+            const chatItem = document.createElement('div');
+            chatItem.className = `p-2 rounded-md cursor-pointer transition-colors ${chat.id === currentChatId ? 'bg-blue-100 text-blue-800' : 'hover:bg-gray-100'}`;
+            chatItem.innerHTML = `
+                <div class="flex items-center">
+                    <i class="fas fa-comment-dots mr-2"></i>
+                    <span class="truncate">${chat.title}</span>
+                </div>
+            `;
+            chatItem.addEventListener('click', () => selectChat(chat.id));
+            elements.chatList.appendChild(chatItem);
+        });
+    }
+
+    // 选择聊天
+    function selectChat(chatId) {
+        currentChatId = chatId;
+        saveChats();
+
+        // 更新UI
+        renderChatList();
+        const selectedChat = chats.find(chat => chat.id === chatId);
+        if (selectedChat) {
+            elements.currentChatTitle.textContent = selectedChat.title;
+            elements.chatActions.classList.remove('hidden');
+            renderMessages(selectedChat.messages);
+        }
+    }
+
+    // 渲染消息
+    function renderMessages(messages) {
+        if (messages.length === 0) {
+            elements.messageContainer.innerHTML = `
+                <div class="flex flex-col items-center justify-center h-full text-gray-500">
+                    <div class="text-center p-6 max-w-md">
+                        <i class="fas fa-robot text-5xl mb-4 text-blue-500"></i>
+                        <h2 class="text-xl font-semibold mb-2">开始一个新的对话</h2>
+                        <p>在下方输入框中输入您的问题</p>
+                    </div>
+                </div>
+            `;
+            return;
+        }
+
+        elements.messageContainer.innerHTML = '';
+
+        messages.forEach(message => {
+            const messageElement = document.createElement('div');
+            messageElement.className = `mb-4 ${message.role === 'user' ? 'flex justify-end' : 'flex justify-start'}`;
+
+            const bubbleClass = message.role === 'user'
+                ? 'bg-blue-500 text-white rounded-lg py-2 px-4 max-w-3/4 break-words shadow'
+                : 'bg-white text-gray-800 rounded-lg py-2 px-4 max-w-3/4 break-words shadow border border-gray-200';
+
+            messageElement.innerHTML = `
+                <div class="${bubbleClass}">
+                    ${formatMessageContent(message.content)}
+                </div>
+            `;
+
+            elements.messageContainer.appendChild(messageElement);
+        });
+
+        // 滚动到底部
+        elements.messageContainer.scrollTop = elements.messageContainer.scrollHeight;
+    }
+
+    // 格式化消息内容（支持简单的Markdown）
+    function formatMessageContent(content) {
+        if (!content) return '';
+
+        // 转义HTML
+        let formatted = content
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+
+        // 支持代码块
+        formatted = formatted.replace(/```([\s\S]*?)```/g, '<pre class="bg-gray-100 p-2 rounded my-2 overflow-x-auto"><code>$1</code></pre>');
+
+        // 支持行内代码
+        formatted = formatted.replace(/`([^`]+)`/g, '<code class="bg-gray-100 px-1 rounded">$1</code>');
+
+        // 支持换行
+        formatted = formatted.replace(/\n/g, '<br>');
+
+        return formatted;
+    }
+
+    // 发送消息
+    function sendMessage() {
+        if (isGenerating) return;
+
+        const message = elements.messageInput.value.trim();
+        if (!message || !currentChatId) return;
+
+        const chat = chats.find(c => c.id === currentChatId);
+        if (!chat) return;
+
+        // 添加用户消息
+        chat.messages.push({
+            role: 'user',
+            content: message
+        });
+
+        // 更新UI
+        renderMessages(chat.messages);
+        elements.messageInput.value = '';
+        elements.messageInput.style.height = 'auto';
+
+        // 如果是第一条消息，更新聊天标题
+        if (chat.messages.length === 1) {
+            chat.title = message.length > 20 ? message.substring(0, 20) + '...' : message;
+            elements.currentChatTitle.textContent = chat.title;
+            renderChatList();
+        }
+
+        saveChats();
+
+        // 发送API请求
+        generateResponse(message);
+    }
+
+    // 生成AI响应
+    function generateResponse(message) {
+        isGenerating = true;
+        elements.statusIndicator.classList.remove('hidden');
+        elements.sendBtn.disabled = true;
+
+        // 添加一个空的助手消息作为占位符
+        const chat = chats.find(c => c.id === currentChatId);
+        const assistantMessage = {
+            role: 'assistant',
+            content: ''
+        };
+        chat.messages.push(assistantMessage);
+        renderMessages(chat.messages);
+
+        let fullResponse = ''; // ✅ 添加这行！
+
+        // 构建API URL
+        const apiUrl = `http://localhost:8090/api/v1/ollama/generate_stream?model=${encodeURIComponent(currentModel)}&message=${encodeURIComponent(message)}`;
+
+        // 创建EventSource
+        const eventSource = new EventSource(apiUrl);
+
+        eventSource.onmessage = function(event) {
+            try {
+                const data = JSON.parse(event.data);
+                const content = data.result.output.content;
+                const finishReason = data.result.metadata.finishReason;
+
+                if (content) {
+                    fullResponse += content;
+                    assistantMessage.content = fullResponse;
+                    renderMessages(chat.messages);
+                }
+
+                if (finishReason === 'STOP') {
+                    eventSource.close();
+                    chat.messages.push({ role: 'assistant', content: fullResponse });
+                    saveChats();
+                }
+            } catch (error) {
+                console.error('解析事件数据出错:', error);
+            }
+        };
+
+        eventSource.onerror = function(error) {
+            console.error('EventSource错误:', error);
+            eventSource.close();
+            isGenerating = false;
+            elements.statusIndicator.classList.add('hidden');
+            elements.sendBtn.disabled = false;
+
+            //如果发生错误，添加错误消息
+            if (assistantMessage.content === '') {
+                assistantMessage.content = '抱歉，生成回答时出现错误。请稍后再试。';
+                renderMessages(chat.messages);
+                saveChats();
+            }
+        };
+    }
+
+    // 处理输入框键盘事件
+    function handleInputKeydown(e) {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            sendMessage();
+        }
+    }
+
+    // 打开重命名模态框
+    function openRenameModal() {
+        const chat = chats.find(c => c.id === currentChatId);
+        if (!chat) return;
+
+        elements.newChatName.value = chat.title;
+        elements.renameModal.classList.remove('hidden');
+        elements.newChatName.focus();
+    }
+
+    // 关闭重命名模态框
+    function closeRenameModal() {
+        elements.renameModal.classList.add('hidden');
+    }
+
+    // 重命名当前聊天
+    function renameCurrentChat() {
+        const newName = elements.newChatName.value.trim();
+        if (!newName) return;
+
+        const chat = chats.find(c => c.id === currentChatId);
+        if (!chat) return;
+
+        chat.title = newName;
+        elements.currentChatTitle.textContent = newName;
+        saveChats();
+        renderChatList();
+        closeRenameModal();
+    }
+
+    // 删除当前聊天
+    function deleteCurrentChat() {
+        if (!currentChatId) return;
+
+        if (confirm('确定要删除这个对话吗？')) {
+            chats = chats.filter(chat => chat.id !== currentChatId);
+            saveChats();
+
+            if (chats.length > 0) {
+                selectChat(chats[0].id);
+            } else {
+                createNewChat();
+            }
+        }
+    }
+
+    // 切换模型下拉菜单
+    function toggleModelDropdown() {
+        elements.modelDropdown.classList.toggle('hidden');
+    }
+
+    // 初始化应用
+    document.addEventListener('DOMContentLoaded', init);
+</script>
+</body>
+</html>

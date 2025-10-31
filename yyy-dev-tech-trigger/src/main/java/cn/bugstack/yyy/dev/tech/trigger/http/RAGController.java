@@ -4,6 +4,9 @@ import cn.bugstack.yyy.dev.tech.api.IRAGService;
 import cn.bugstack.yyy.dev.tech.api.response.Response;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.io.FileUtils;
+import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.redisson.api.RList;
 import org.redisson.api.RedissonClient;
 import org.springframework.ai.document.Document;
@@ -11,9 +14,14 @@ import org.springframework.ai.ollama.OllamaChatClient;
 import org.springframework.ai.reader.tika.TikaDocumentReader;
 import org.springframework.ai.transformer.splitter.TokenTextSplitter;
 import org.springframework.ai.vectorstore.PgVectorStore;
+import org.springframework.core.io.PathResource;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.*;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 
 @Slf4j
@@ -66,5 +74,58 @@ public class RAGController implements IRAGService {
                         .code("0000")
                         .info("知识库上传完成")
                         .build();
+    }
+     @RequestMapping(value = "analyze_git_repository", method = RequestMethod.POST)
+     @Override
+     public Response<String> pullRepoAndUpload(@RequestParam("repoUrl") String repoUrl, @RequestParam("username") String username, @RequestParam("password") String password) throws Exception {
+         log.info("拉取知识库开始");
+         String localPath = "./cloned-repo";
+         String repoName = getRepoName(repoUrl);
+         log.info("克隆路径：" + new File(localPath).getAbsolutePath());
+         //先将路径下的文件清空
+         FileUtils.deleteQuietly(new File(localPath));
+         //拉取远程仓库
+         Git git = Git.cloneRepository()
+                 .setURI(repoUrl)
+                 .setDirectory(new File(localPath))
+                 .setCredentialsProvider(new UsernamePasswordCredentialsProvider(username, password))
+                 .call();
+         //遍历克隆仓库目录下的所有文件
+         Files.walkFileTree(Paths.get(localPath),new SimpleFileVisitor<>(){
+             @Override
+             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                 log.info("文件路径：" + file.toString());
+
+                 PathResource resource = new PathResource(file);
+
+                 TikaDocumentReader reader = new TikaDocumentReader(resource);
+                 List<Document> documents = reader.get();
+                 List<Document> documentSplitterList = tokenTextSplitter.apply(documents);
+
+                 documents.forEach(document -> document.getMetadata().put("knowledge", repoName));
+                 documentSplitterList.forEach(document -> document.getMetadata().put("knowledge", repoName));
+                 pgVectorStore.add(documentSplitterList);
+                 return FileVisitResult.CONTINUE;
+             }
+         });
+         //清空克隆临时文件夹
+         FileUtils.deleteQuietly(new File(localPath));
+         //将知识库标签存入Redis
+         RList<String> elements = redissonClient.getList("ragTag");
+         if(!elements.contains(repoName)) {
+             elements.add(repoName);
+         }
+         //关闭Git连接
+         git.close();
+         return Response.<String>builder()
+                        .code("0000")
+                        .info("知识库上传完成")
+                        .build();
+     }
+
+    private String getRepoName(String repoUrl) {
+        String[] parts = repoUrl.split("/");
+        String repoName = parts[parts.length - 1];
+        return repoName.replace(".git", "");
     }
 }

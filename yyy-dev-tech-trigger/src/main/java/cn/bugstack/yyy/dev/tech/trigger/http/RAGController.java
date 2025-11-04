@@ -26,7 +26,7 @@ import java.util.List;
 
 @Slf4j
 @RestController()
-@CrossOrigin("*")
+@CrossOrigin("*") //允许所有域名访问这个控制器，解决前端跨域访问后端API的问题
 @RequestMapping("/api/v1/rag/")
 public class RAGController implements IRAGService {
     @Resource
@@ -122,7 +122,7 @@ public class RAGController implements IRAGService {
                         .info("知识库上传完成")
                         .build();
      }
-
+    //从Git仓库URL中提取仓库名称，例如：https://github.com/your-username/your-repo.git -> your-repo
     private String getRepoName(String repoUrl) {
         String[] parts = repoUrl.split("/");
         String repoName = parts[parts.length - 1];

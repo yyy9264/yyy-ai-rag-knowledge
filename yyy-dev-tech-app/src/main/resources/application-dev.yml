@@ -23,7 +23,7 @@ spring:
       # 此属性控制池中连接的最长生命周期，值0表示无限生命周期，默认30分钟
       max-lifetime: 1800000
       # 数据库连接超时时间,默认30秒
-      connection-timeout: 30000
+      connection-timeout: 60000
       # 连接测试query
       connection-test-query: SELECT 1
   ai:
@@ -33,6 +33,12 @@ spring:
         options:
           num-batch: 512
         model: nomic-embed-text
+    openai:
+      base-url: https://dashscope.aliyuncs.com/compatible-mode/
+      api-key: sk-18ecc9ed836f4661ac299bf0ed97201e
+      embedding-model: nomic-embed-text
+    rag:
+      embed: text-embedding-v4 #可以选择ollama或者openai的embedding模型
 
 
 # Redis
